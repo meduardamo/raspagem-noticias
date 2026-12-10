@@ -1,47 +1,51 @@
-name: Raspagem e Notificação Automática
+name: Raspagem de sites institucionais
 
 on:
   schedule:
-    # 08, 10, 12, 14 e 16 BRT. O passo do job so executa entre 8h e 18h BRT
-    # (ver 'Executar script dentro do horario'), entao agendar fora disso gastaria
-    # rodada a toa. Minuto 52 pra ficar fora da hora cheia, que e quando o Actions
-    # mais enfileira rodada agendada. Era de hora em hora: 24 disparos por dia na
-    # fila, sendo que a rodada leva 0,5 min de mediana.
-    - cron: '52 11,13,15,17,19 * * *'
-  workflow_dispatch:      # Permite execução manual pelo GitHub
+    # 06h, 09h, 12h e 15h de Brasília (UTC-3), todo dia. O Actions costuma
+    # atrasar o agendamento de 25 min a 2 h; a janela de 3 dias do script cobre
+    # atraso e rodada pulada.
+    - cron: '0 9,12,15,18 * * *'
+  workflow_dispatch:
+  repository_dispatch:
+    types: [raspar-institucionais]
+
+permissions:
+  contents: read
+  actions: write   # para religar o próprio workflow (ver último passo)
+
+concurrency:
+  group: raspagem-institucionais
+  cancel-in-progress: false
 
 jobs:
-  run-script:
-    runs-on: ubuntu-latest  # Ambiente padrão do GitHub Actions
+  raspar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - name: Checkout do código
-        uses: actions/checkout@v3
-        
-      - name: Configurar Python
-        uses: actions/setup-python@v4
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
-          
-      - name: Atualizar pip
-        run: python -m pip install --upgrade pip
-        
+          python-version: '3.12'
+          cache: pip
+
       - name: Instalar dependências
-        run: python -m pip install -r requirements.txt
-        
-      - name: Criar arquivo de credenciais
+        run: pip install -r requirements.txt
+
+      - name: Credencial do Google
         run: echo '${{ secrets.GOOGLE_APPLICATION_CREDENTIALS_JSON }}' > credentials.json
-        shell: bash
-        
-      - name: Executar script dentro do horário (8h às 18h BRT)
-        run: |
-          CURRENT_HOUR=$(TZ='America/Sao_Paulo' date +'%H')
-          if [ "$CURRENT_HOUR" -ge 8 ] && [ "$CURRENT_HOUR" -lt 18 ]; then
-            echo "⏱️ Executando raspagem às $CURRENT_HOUR horas..."
-            python raspagem_noticias.py
-          else
-            echo "⏳ Fora do horário de execução (atual: $CURRENT_HOUR BRT)"
-          fi
-        shell: bash
+
+      - name: Raspar
+        run: python raspar.py
         env:
-          GOOGLE_APPLICATION_CREDENTIALS: ${{ github.workspace }}/credentials.json
           SHEET_ID: ${{ secrets.SHEET_ID }}
+          GOOGLE_APPLICATION_CREDENTIALS: credentials.json
+
+      # O GitHub desliga workflow agendado de repositório sem commit há 60 dias
+      # (foi o que parou a raspagem em dez/2026). Religar a cada rodada zera a conta.
+      - name: Manter o agendamento ligado
+        if: always()
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/raspagem.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
