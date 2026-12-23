@@ -11,7 +11,7 @@ from datetime import date
 from html import unescape
 from urllib.parse import urljoin
 
-from . import datas, rede
+from . import datas, prazo, rede
 
 CABECALHO = ["Data", "Fonte", "Editoria", "Título", "Resumo", "Link"]
 
@@ -219,33 +219,33 @@ def fiocruz(conhecidos: set[str]) -> list[Noticia]:
 
 
 # ---------------------------------------------------------------------------
-# Fontes por aba
+# Fontes por aba: (nome no log, função)
 # ---------------------------------------------------------------------------
 FONTES = {
     "Ministérios": [
-        lambda c: govbr_html("Ministério da Educação", "https://www.gov.br/mec/pt-br/assuntos/noticias"),
-        lambda c: govbr_html("Ministério da Saúde", "https://www.gov.br/saude/pt-br/assuntos/noticias"),
-        lambda c: govbr_api("Ministério do Esporte", "esporte", "/pt-br/noticias"),
-        lambda c: govbr_api("Ministério dos Povos Indígenas", "povosindigenas", "/pt-br/assuntos/noticias"),
-        lambda c: govbr_api("Ministério da Igualdade Racial", "igualdaderacial", "/pt-br/assuntos/noticias"),
+        ("Ministério da Educação", lambda c: govbr_html("Ministério da Educação", "https://www.gov.br/mec/pt-br/assuntos/noticias")),
+        ("Ministério da Saúde", lambda c: govbr_html("Ministério da Saúde", "https://www.gov.br/saude/pt-br/assuntos/noticias")),
+        ("Ministério do Esporte", lambda c: govbr_api("Ministério do Esporte", "esporte", "/pt-br/noticias")),
+        ("Ministério dos Povos Indígenas", lambda c: govbr_api("Ministério dos Povos Indígenas", "povosindigenas", "/pt-br/assuntos/noticias")),
+        ("Ministério da Igualdade Racial", lambda c: govbr_api("Ministério da Igualdade Racial", "igualdaderacial", "/pt-br/assuntos/noticias")),
     ],
-    "ANS": [lambda c: govbr_html("ANS", "https://www.gov.br/ans/pt-br/assuntos/noticias")],
-    "Anvisa": [lambda c: govbr_api("Anvisa", "anvisa", "/pt-br/assuntos/noticias-anvisa")],
-    "CFM": [lambda c: rss("CFM", "https://portal.cfm.org.br/noticias/feed/")],
-    "Fiocruz": [fiocruz],
-    "Consed": [lambda c: consed()],
-    "Undime": [lambda c: rss("Undime", "https://undime.org.br/noticia/feed/")],
+    "ANS": [("ANS", lambda c: govbr_html("ANS", "https://www.gov.br/ans/pt-br/assuntos/noticias"))],
+    "Anvisa": [("Anvisa", lambda c: govbr_api("Anvisa", "anvisa", "/pt-br/assuntos/noticias-anvisa"))],
+    "CFM": [("CFM", lambda c: rss("CFM", "https://portal.cfm.org.br/noticias/feed/"))],
+    "Fiocruz": [("Fiocruz", fiocruz)],
+    "Consed": [("Consed", lambda c: consed())],
+    "Undime": [("Undime", lambda c: rss("Undime", "https://undime.org.br/noticia/feed/"))],
 }
 
 
 def coletar(aba: str, conhecidos: set[str]) -> tuple[list[Noticia], list[str]]:
     """Notícias novas da aba dentro da janela de datas, e os erros por fonte."""
     novas, erros, vistos = [], [], set(conhecidos)
-    for fonte in FONTES[aba]:
+    for nome, fonte in FONTES[aba]:
         try:
-            itens = fonte(vistos)
+            itens = prazo.ler(nome, fonte, vistos)
         except Exception as e:  # uma fonte fora do ar não para a rodada
-            erros.append(f"{aba}: {type(e).__name__}: {e}")
+            erros.append(f"{nome}: {type(e).__name__}: {e}")
             continue
         for n in itens:
             if n.link and n.link not in vistos and datas.na_janela(n.data):

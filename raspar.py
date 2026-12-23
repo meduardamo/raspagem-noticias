@@ -11,7 +11,7 @@ JANELA_DIAS (padrão 3).
 import sys
 import time
 
-from raspagem import cne, datas, noticias
+from raspagem import cne, datas, noticias, prazo
 from raspagem.planilha import Planilha
 
 # o Sheets aceita 60 leituras por minuto; a pausa entre abas segura a cota
@@ -34,7 +34,7 @@ def rodar_cne(pl: Planilha) -> list[str]:
     erros = []
     for montar in cne.ABAS:
         try:
-            aba = montar()
+            aba = prazo.ler(f"CNE {montar.__name__}", montar)
         except Exception as e:  # site do CNE fora do ar não apaga o que já está gravado
             erros.append(f"CNE {montar.__name__}: {type(e).__name__}: {e}")
             continue
@@ -45,6 +45,8 @@ def rodar_cne(pl: Planilha) -> list[str]:
 
 
 def main():
+    # cada linha sai na hora: se a rodada for cortada, o log mostra onde parou
+    sys.stdout.reconfigure(line_buffering=True)
     alvo = sys.argv[1] if len(sys.argv) > 1 else "tudo"
     print(f"Rodada de {datas.br(datas.hoje())}, janela desde {datas.br(datas.inicio_janela())}")
     pl = Planilha()

@@ -35,6 +35,7 @@ anteriores ficam.
 - `raspagem/noticias.py`: fontes de notícia, uma função por tipo de site
 - `raspagem/cne.py`: leitura das páginas e PDFs do CNE
 - `raspagem/planilha.py`: gravação e formato da planilha (padrão Eixo)
+- `raspagem/prazo.py`: limite de tempo por site e registro de cada um no log
 - `raspagem/rede.py` e `raspagem/datas.py`: acesso HTTP e datas no fuso de Brasília
 
 ## Agendamento
@@ -44,6 +45,10 @@ o GitHub costuma começar com atraso de até 2 horas), e também por `workflow_d
 (`raspar-institucionais`). Fonte que falha não impede as outras; a rodada
 termina vermelha e o erro aparece no log.
 
+Cada site tem até 3 min de leitura, e todos juntos até 14 min (`raspagem/prazo.py`),
+para a rodada caber no limite de 20 min do Actions. O site que passa do limite é
+lido de novo na rodada seguinte.
+
 ## Rodar na máquina
 
 ```
@@ -52,5 +57,5 @@ SHEET_ID=... GOOGLE_APPLICATION_CREDENTIALS=caminho/da/chave.json python raspar.
 ```
 
 Para incluir uma fonte de notícia: acrescentar uma linha em `FONTES`
-(`raspagem/noticias.py`) com a função do tipo de site. A aba é criada na
+(`raspagem/noticias.py`) com o nome do site e a função do tipo dele. A aba é criada na
 primeira rodada.
