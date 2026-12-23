@@ -8,6 +8,7 @@ substituem as linhas antigas do mesmo PDF; as de outros PDFs ficam.
 
 import io
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -235,69 +236,90 @@ NOMES_MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julh
                "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
 
 
-def _cor(c) -> tuple | None:
-    if not isinstance(c, (tuple, list)) or len(c) != 3:
-        return None
-    return tuple(round(x, 2) for x in c)
+DIAS_COLUNA = {"SEG": 0, "TER": 1, "QUA": 2, "QUI": 3, "SEX": 4, "SÁB": 5, "SAB": 5, "DOM": 6}
+
+
+def _cor_de_fundo(img, escala: float, x0, topo, x1, base, so_vivas: bool = False) -> tuple | None:
+    """Cor que mais aparece no retângulo da página. Com so_vivas, ignora branco, cinza e preto."""
+    recorte = img.crop([round(v * escala) for v in (x0, topo, x1, base)])
+    cores = Counter()
+    for n, cor in recorte.getcolors(recorte.width * recorte.height) or []:
+        if not so_vivas or max(cor) - min(cor) > 60:
+            cores[tuple(c // 16 for c in cor)] += n  # junta tons quase iguais
+    return cores.most_common(1)[0][0] if cores else None
+
+
+def _tipo_reuniao(rotulo: str) -> str | None:
+    for trecho, nome in (("Pleno", "Conselho Pleno"), ("Câmaras", "Câmaras"), ("Dirigentes", "Dirigentes")):
+        if trecho in rotulo:
+            hora = re.search(r"\b\d{1,2}h\d{0,2}\b", rotulo)
+            return f"{nome}, {hora.group(0)}" if hora else nome
+    return None
 
 
 def _ler_calendario(pdf, ano: int) -> list[tuple[date, str]]:
+    """Dias marcados com a cor de uma reunião da legenda.
+
+    A cor é lida na página desenhada, porque a marca do dia pode ser forma ou
+    imagem dentro do PDF. O dia impresso é conferido com a coluna da semana:
+    o calendário de 2027 traz 'ter 6' no lugar de 'ter 9' em novembro.
+    """
     p = pdf.pages[0]
     palavras = p.extract_words()
     titulos = [w for w in palavras if w["text"] in NOMES_MESES]
-    if len(titulos) < 12:
-        return []
+    colunas = [w for w in palavras if w["text"].upper() in DIAS_COLUNA]
+    escala = 3
+    img = p.to_image(resolution=72 * escala).original.convert("RGB")
 
-    caixas = [r for r in p.rects + p.curves if _cor(r.get("non_stroking_color"))]
-
-    # legenda: a caixa colorida logo à esquerda de cada rótulo
-    rotulo_y = max(w["top"] for w in palavras if w["text"] == "Reuniões")
+    # legenda: a marca colorida logo à esquerda de cada rótulo
     legenda = {}
     for w in palavras:
-        if abs(w["top"] - rotulo_y) > 3 or w["text"] not in ("Reuniões", "Feriado"):
+        if w["text"] not in ("Reuniões", "Reunião"):
             continue
-        perto = [r for r in caixas if abs(r["top"] - (w["top"] - 3)) < 12 and 0 < w["x0"] - r["x1"] < 40
-                 and sum(_cor(r["non_stroking_color"])) > 0.3]  # tira a borda preta
-        if not perto:
-            continue
-        cor = _cor(max(perto, key=lambda r: r["x1"] - r["x0"])["non_stroking_color"])
-        resto = " ".join(x["text"] for x in palavras if abs(x["top"] - w["top"]) < 3 and w["x0"] <= x["x0"] < w["x0"] + 160)
-        if "Pleno" in resto:
-            legenda[cor] = "Conselho Pleno"
-        elif "Câmaras" in resto:
-            legenda[cor] = "Câmaras"
-    if not legenda:
-        return []
-    # tons próximos do azul das Câmaras também são Câmaras
-    def tipo(cor):
-        for c, nome in legenda.items():
-            if sum(abs(a - b) for a, b in zip(c, cor)) < 0.3:
-                return nome
-        return None
+        rotulo = " ".join(x["text"] for x in palavras
+                          if abs(x["top"] - w["top"]) < 3 and w["x0"] <= x["x0"] < w["x0"] + 160)
+        nome = _tipo_reuniao(rotulo)
+        cor = _cor_de_fundo(img, escala, w["x0"] - 30, w["top"], w["x0"] - 3, w["bottom"], so_vivas=True)
+        if nome and cor:
+            legenda[cor] = nome
 
-    def mes_da_caixa(r):
-        acima = [t for t in titulos if t["top"] < r["top"] and t["x0"] - 10 <= r["x0"]]
+    def tipo(cor):
+        perto = min(legenda, key=lambda c: sum(abs(a - b) for a, b in zip(c, cor)), default=None)
+        return legenda[perto] if perto and sum(abs(a - b) for a, b in zip(perto, cor)) <= 5 else None
+
+    # cada número fica na coluna (dia da semana) e no mês logo acima dele
+    celulas = []
+    for w in palavras:
+        if not w["text"].isdigit():
+            continue
+        centro = (w["x0"] + w["x1"]) / 2
+        acima = [c for c in colunas if c["top"] < w["top"] and abs((c["x0"] + c["x1"]) / 2 - centro) < 8]
         if not acima:
-            return None
-        t = max(acima, key=lambda t: (t["top"], t["x0"]))
-        return NOMES_MESES.index(t["text"]) + 1
+            continue
+        col = max(acima, key=lambda c: c["top"])
+        meses = [t for t in titulos if t["top"] < col["top"] and t["x0"] - 10 <= col["x0"]]
+        if not meses:
+            continue
+        titulo = max(meses, key=lambda t: (round(t["top"] / 10), t["x0"]))
+        celulas.append((NOMES_MESES.index(titulo["text"]) + 1, DIAS_COLUNA[col["text"].upper()], w))
 
     dias = set()
-    for r in caixas:
-        if r["top"] >= rotulo_y - 15:
-            continue
-        nome = tipo(_cor(r["non_stroking_color"]))
+    for mes, semana, w in celulas:
+        cor = _cor_de_fundo(img, escala, w["x0"] - 1, w["top"], w["x1"] + 1, w["bottom"])
+        nome = tipo(cor)
         if not nome:
             continue
-        dentro = [w for w in palavras if w["text"].isdigit() and w["x0"] >= r["x0"] - 2 and w["x1"] <= r["x1"] + 2
-                  and w["top"] >= r["top"] - 2 and w["bottom"] <= r["bottom"] + 2]
-        mes = mes_da_caixa(r)
-        if not dentro or not mes:
-            continue
-        try:
-            dias.add((date(ano, mes, int(dentro[0]["text"])), nome))
-        except ValueError:
-            continue
+        # o domingo da linha, pela maioria dos números dela, corrige dia impresso errado
+        domingo = Counter(int(x["text"]) - (s + 1) % 7 for m, s, x in celulas
+                          if m == mes and abs(x["top"] - w["top"]) < 5).most_common(1)[0][0]
+        for dia in (int(w["text"]), domingo + (semana + 1) % 7):
+            try:
+                d = date(ano, mes, dia)
+            except ValueError:
+                continue
+            if d.weekday() == semana:
+                dias.add((d, nome))
+                break
     return sorted(dias)
 
 
@@ -311,7 +333,10 @@ def calendario() -> Aba:
             continue  # só o calendário em destaque; o histórico não interessa
         ano = int(m.group(1))
         with _abre_pdf(a["href"]) as pdf:
-            for d, nome in _ler_calendario(pdf, ano):
+            dias = _ler_calendario(pdf, ano)
+            if not dias:  # rodada vermelha, e o que já está na aba fica como está
+                raise ValueError(f"nenhuma reunião reconhecida em {a['href']}")
+            for d, nome in dias:
                 aba.linhas.append([datas.br(d), datas.DIAS_SEMANA[d.weekday()], nome, a["href"]])
         aba.documentos.append(a["href"])
     return aba

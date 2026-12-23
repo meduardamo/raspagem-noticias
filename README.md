@@ -13,7 +13,7 @@ institucionais" (ID no secret `SHEET_ID`).
 | Anvisa | gov.br/anvisa | API do gov.br |
 | CFM | portal.cfm.org.br | feed RSS |
 | Fiocruz | fiocruz.br | página inicial + página de cada notícia |
-| CNE \| Calendário | dias de reunião do ano (Câmaras ou Conselho Pleno) | PDF |
+| CNE \| Calendário | dias de reunião do ano (Câmaras, Conselho Pleno ou Dirigentes) | PDF |
 | CNE \| Pautas | pauta das reuniões do mês | PDF |
 | CNE \| Previsão de relato | processos que vão a voto no mês | PDF |
 | CNE \| Pareceres relatados | processos votados e decisão | PDF |
